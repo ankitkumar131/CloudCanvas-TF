@@ -109,14 +109,19 @@ export const COLOR_TOKENS = {
 
 // Resource Categories Order
 export const CATEGORY_ORDER = [
-    'Network',
     'Compute',
+    'Network',
+    'Load Balancing',
     'Storage',
     'Kubernetes',
     'Database',
     'Serverless',
-    'Security',
     'Messaging',
+    'Analytics',
+    'AI / ML',
+    'Security',
+    'DevOps',
+    'Monitoring',
 ] as const;
 
 // Export type for resource categories

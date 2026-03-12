@@ -25,7 +25,8 @@ export class TerraformGeneratorService {
             getNodeReference: (nodeId: string, attribute: string): string => {
                 const n = nodeMap.get(nodeId);
                 if (!n) return `"unknown_ref"`;
-                return `\${${n.kind}.${n.name}.${attribute}}`;
+                const safeName = n.name.replace(/-/g, '_');
+                return `\${${n.kind}.${safeName}.${attribute}}`;
             },
         };
 
@@ -117,8 +118,8 @@ variable "region" {
             const resourceType = block.resourceType ?? block.name;
             const cleanName = block.name.replace(/-/g, '_');
             lines.push(`output "${cleanName}_id" {`);
-            lines.push(`  description = "ID of ${resourceType}.${block.name}"`);
-            lines.push(`  value       = ${resourceType}.${block.name}.id`);
+            lines.push(`  description = "ID of ${resourceType}.${cleanName}"`);
+            lines.push(`  value       = ${resourceType}.${cleanName}.id`);
             lines.push(`}`);
             lines.push('');
         }
@@ -156,7 +157,8 @@ variable "region" {
     private serializeBlock(block: TerraformBlock): string {
         const lines: string[] = [];
         const resourceType = block.resourceType ?? block.name;
-        lines.push(`resource "${resourceType}" "${block.name}" {`);
+        const safeName = this.sanitizeResourceName(block.name);
+        lines.push(`resource "${resourceType}" "${safeName}" {`);
 
         const sortedKeys = Object.keys(block.attributes).sort();
         for (const key of sortedKeys) {
@@ -205,6 +207,52 @@ variable "region" {
             lines.push('  versioning {');
             lines.push(`    enabled = ${nested.attributes['enabled']}`);
             lines.push('  }');
+        } else if (nested.type === 'template') {
+            lines.push('  template {');
+            lines.push('    containers {');
+            if (nested.attributes['container_image']) {
+                lines.push(`      image = "${nested.attributes['container_image']}"`);
+            }
+            if (nested.attributes['container_port']) {
+                lines.push('');
+                lines.push('      ports {');
+                lines.push(`        container_port = ${nested.attributes['container_port']}`);
+                lines.push('      }');
+            }
+            const cpu = nested.attributes['limits_cpu'];
+            const memory = nested.attributes['limits_memory'];
+            if (cpu || memory) {
+                lines.push('');
+                lines.push('      resources {');
+                lines.push('        limits = {');
+                if (cpu) lines.push(`          cpu    = "${cpu}"`);
+                if (memory) lines.push(`          memory = "${memory}"`);
+                lines.push('        }');
+                lines.push('      }');
+            }
+            lines.push('    }');
+            if (nested.attributes['max_instance_count']) {
+                lines.push('');
+                lines.push('    scaling {');
+                lines.push(`      max_instance_count = ${nested.attributes['max_instance_count']}`);
+                lines.push('    }');
+            }
+            lines.push('  }');
+        } else if (nested.type === 'settings') {
+            lines.push('  settings {');
+            if (nested.attributes['tier']) {
+                lines.push(`    tier              = "${nested.attributes['tier']}"`);
+            }
+            if (nested.attributes['availability_type']) {
+                lines.push(`    availability_type = "${nested.attributes['availability_type']}"`);
+            }
+            // Pass through any other attributes
+            const handled = new Set(['tier', 'availability_type']);
+            const sortedKeys = Object.keys(nested.attributes).filter(k => !handled.has(k)).sort();
+            for (const key of sortedKeys) {
+                lines.push(`    ${key} = ${this.serializeValue(nested.attributes[key])}`);
+            }
+            lines.push('  }');
         } else {
             lines.push(`  ${nested.type} {`);
             const sortedKeys = Object.keys(nested.attributes).sort();
@@ -214,6 +262,10 @@ variable "region" {
             lines.push('  }');
         }
         return lines;
+    }
+
+    private sanitizeResourceName(name: string): string {
+        return name.replace(/-/g, '_');
     }
 
     private serializeValue(val: TerraformValue): string {

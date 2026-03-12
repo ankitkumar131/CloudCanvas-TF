@@ -1,5 +1,5 @@
-import { ResourcePlugin, JsonSchema, ValidationContext, GeneratorContext, EdgeSuggestion } from '../../core/models/resource-plugin.model';
-import { InfraNode, InfraGraph, Diagnostic, TerraformBlock, ResourceKind } from '../../core/models/infra-graph.model';
+import { ResourcePlugin, JsonSchema, ValidationContext, GeneratorContext, EdgeSuggestion } from '../../../core/models/resource-plugin.model';
+import { InfraNode, InfraGraph, Diagnostic, TerraformBlock, ResourceKind } from '../../../core/models/infra-graph.model';
 
 export class ComputeInstancePlugin implements ResourcePlugin {
     readonly kind: ResourceKind = 'google_compute_instance';
@@ -93,7 +93,7 @@ export class ComputeInstancePlugin implements ResourcePlugin {
             if (tagStr) attrs['tags'] = tagStr.split(',').map((t: string) => t.trim()).filter(Boolean);
         }
 
-        const nestedBlocks: import('../../core/models/infra-graph.model').TerraformNestedBlock[] = [];
+        const nestedBlocks: import('../../../core/models/infra-graph.model').TerraformNestedBlock[] = [];
         nestedBlocks.push({
             type: 'boot_disk',
             attributes: {
@@ -110,13 +110,13 @@ export class ComputeInstancePlugin implements ResourcePlugin {
         if (subnetEdge) {
             niAttrs['subnetwork'] = { ref: ctx.getNodeReference(subnetEdge.to, 'id') };
         }
-        nestedBlocks.push({ type: 'network_interface', attributes: niAttrs as Record<string, import('../../core/models/infra-graph.model').TerraformValue> });
+        nestedBlocks.push({ type: 'network_interface', attributes: niAttrs as Record<string, import('../../../core/models/infra-graph.model').TerraformValue> });
 
         return [{
             blockType: 'resource',
             resourceType: 'google_compute_instance',
             name: node.name,
-            attributes: attrs as Record<string, import('../../core/models/infra-graph.model').TerraformValue>,
+            attributes: attrs as Record<string, import('../../../core/models/infra-graph.model').TerraformValue>,
             nestedBlocks,
         }];
     }

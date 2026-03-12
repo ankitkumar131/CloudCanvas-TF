@@ -1,5 +1,5 @@
-import { ResourcePlugin, JsonSchema, ValidationContext, GeneratorContext } from '../../core/models/resource-plugin.model';
-import { InfraNode, InfraGraph, Diagnostic, TerraformBlock, ResourceKind } from '../../core/models/infra-graph.model';
+import { ResourcePlugin, JsonSchema, ValidationContext, GeneratorContext } from '../../../core/models/resource-plugin.model';
+import { InfraNode, InfraGraph, Diagnostic, TerraformBlock, ResourceKind } from '../../../core/models/infra-graph.model';
 
 export class CloudRunServicePlugin implements ResourcePlugin {
     readonly kind: ResourceKind = 'google_cloud_run_v2_service';
@@ -35,8 +35,20 @@ export class CloudRunServicePlugin implements ResourcePlugin {
         const p = node.properties;
         return [{
             blockType: 'resource', resourceType: 'google_cloud_run_v2_service', name: node.name,
-            attributes: { name: (p['name'] as string) || node.name, location: (p['location'] as string) || 'us-central1' } as any,
-            nestedBlocks: [{ type: 'template', attributes: {} }],
+            attributes: {
+                name: (p['name'] as string) || node.name,
+                location: (p['location'] as string) || 'us-central1',
+            } as any,
+            nestedBlocks: [{
+                type: 'template',
+                attributes: {
+                    container_image: (p['image'] as string) || 'gcr.io/cloudrun/hello',
+                    container_port: (p['port'] as number) || 8080,
+                    limits_cpu: (p['cpu'] as string) || '1',
+                    limits_memory: (p['memory'] as string) || '512Mi',
+                    max_instance_count: (p['max_instances'] as number) || 10,
+                } as any,
+            }],
         }];
     }
 

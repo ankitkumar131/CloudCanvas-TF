@@ -1,5 +1,5 @@
-import { ResourcePlugin, JsonSchema, ValidationContext, GeneratorContext } from '../../core/models/resource-plugin.model';
-import { InfraNode, InfraGraph, Diagnostic, TerraformBlock, ResourceKind } from '../../core/models/infra-graph.model';
+import { ResourcePlugin, JsonSchema, ValidationContext, GeneratorContext } from '../../../core/models/resource-plugin.model';
+import { InfraNode, InfraGraph, Diagnostic, TerraformBlock, ResourceKind } from '../../../core/models/infra-graph.model';
 
 export class ComputeFirewallPlugin implements ResourcePlugin {
     readonly kind: ResourceKind = 'google_compute_firewall';
@@ -30,12 +30,47 @@ export class ComputeFirewallPlugin implements ResourcePlugin {
         return d;
     }
 
-    toTerraform(node: InfraNode, _ctx: GeneratorContext): TerraformBlock[] {
+    toTerraform(node: InfraNode, ctx: GeneratorContext): TerraformBlock[] {
         const p = node.properties;
+        const attrs: Record<string, unknown> = {
+            name: (p['name'] as string) || node.name,
+            direction: (p['direction'] as string) || 'INGRESS',
+            priority: (p['priority'] as number) ?? 1000,
+        };
+
+        // Network reference (required)
+        const vpcEdge = ctx.graph.edges.find(
+            (e) => e.from === node.id && ctx.graph.nodes.find((n) => n.id === e.to)?.kind === 'google_compute_network'
+        );
+        if (vpcEdge) {
+            attrs['network'] = { ref: ctx.getNodeReference(vpcEdge.to, 'name') };
+        } else {
+            attrs['network'] = 'default';
+        }
+
+        // Source ranges for INGRESS
+        const direction = (p['direction'] as string) || 'INGRESS';
+        if (direction === 'INGRESS' && p['source_ranges']) {
+            const ranges = (p['source_ranges'] as string).split(',').map(r => r.trim()).filter(Boolean);
+            if (ranges.length > 0) {
+                attrs['source_ranges'] = ranges;
+            }
+        }
+
+        // Parse ports into individual entries
+        const portsStr = (p['ports'] as string) || '';
+        const ports = portsStr.split(',').map(pt => pt.trim()).filter(Boolean);
+
         return [{
             blockType: 'resource', resourceType: 'google_compute_firewall', name: node.name,
-            attributes: { name: (p['name'] as string) || node.name, direction: (p['direction'] as string) || 'INGRESS', priority: (p['priority'] as number) ?? 1000 } as any,
-            nestedBlocks: [{ type: 'allow', attributes: { protocol: (p['protocol'] as string) || 'tcp', ports: [`${p['ports'] || '80,443'}`] } as any }],
+            attributes: attrs as any,
+            nestedBlocks: [{
+                type: 'allow',
+                attributes: {
+                    protocol: (p['protocol'] as string) || 'tcp',
+                    ports: ports.length > 0 ? ports : ['80', '443'],
+                } as any,
+            }],
         }];
     }
 

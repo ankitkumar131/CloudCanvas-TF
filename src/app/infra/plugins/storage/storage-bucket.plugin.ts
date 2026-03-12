@@ -1,5 +1,5 @@
-import { ResourcePlugin, JsonSchema, ValidationContext, GeneratorContext } from '../../core/models/resource-plugin.model';
-import { InfraNode, InfraGraph, Diagnostic, TerraformBlock, ResourceKind } from '../../core/models/infra-graph.model';
+import { ResourcePlugin, JsonSchema, ValidationContext, GeneratorContext } from '../../../core/models/resource-plugin.model';
+import { InfraNode, InfraGraph, Diagnostic, TerraformBlock, ResourceKind } from '../../../core/models/infra-graph.model';
 
 export class StorageBucketPlugin implements ResourcePlugin {
     readonly kind: ResourceKind = 'google_storage_bucket';
@@ -89,7 +89,7 @@ export class StorageBucketPlugin implements ResourcePlugin {
             force_destroy: node.properties['force_destroy'] ?? false,
             public_access_prevention: node.properties['public_access_prevention'] || 'enforced',
         };
-        const nestedBlocks: import('../../core/models/infra-graph.model').TerraformNestedBlock[] = [];
+        const nestedBlocks: import('../../../core/models/infra-graph.model').TerraformNestedBlock[] = [];
         if (node.properties['versioning']) {
             nestedBlocks.push({ type: 'versioning', attributes: { enabled: true } });
         }
@@ -97,7 +97,7 @@ export class StorageBucketPlugin implements ResourcePlugin {
             blockType: 'resource',
             resourceType: 'google_storage_bucket',
             name: node.name,
-            attributes: attrs as Record<string, import('../../core/models/infra-graph.model').TerraformValue>,
+            attributes: attrs as Record<string, import('../../../core/models/infra-graph.model').TerraformValue>,
             nestedBlocks,
         }];
     }

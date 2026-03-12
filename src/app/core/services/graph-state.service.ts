@@ -25,6 +25,8 @@ export class GraphStateService {
 
     // Copy/paste buffer
     private clipboard = signal<{ nodes: InfraNode[]; edges: InfraEdge[] }>({ nodes: [], edges: [] });
+    private propertyUpdateTimer: ReturnType<typeof setTimeout> | null = null;
+    private pendingPropertySnapshot: InfraGraph | null = null;
     readonly hasClipboard = computed(() => this.clipboard().nodes.length > 0);
 
     // Expose history signals
@@ -55,7 +57,7 @@ export class GraphStateService {
         const id = this.generateId();
         const kindLabel = kind.replace('google_', '').replace(/_/g, '-');
         const existingCount = this.graph().nodes.filter((n) => n.kind === kind).length;
-        const name = `${kindLabel}-${existingCount + 1}`;
+        const name = `${kindLabel.replace(/-/g, '_')}_${existingCount + 1}`;
 
         const node: InfraNode = {
             id,
@@ -89,8 +91,17 @@ export class GraphStateService {
     }
 
     updateNodeProperties(nodeId: string, properties: Record<string, unknown>): void {
-        // Save current state for undo (debounced to avoid too many entries)
-        this.history.pushState(this.graph(), 'Update Properties');
+        // Debounce history for rapid property changes (typing)
+        if (!this.pendingPropertySnapshot) {
+            this.pendingPropertySnapshot = this.deepCloneGraph(this.graph());
+        }
+        if (this.propertyUpdateTimer) clearTimeout(this.propertyUpdateTimer);
+        this.propertyUpdateTimer = setTimeout(() => {
+            if (this.pendingPropertySnapshot) {
+                this.history.pushState(this.pendingPropertySnapshot, 'Update Properties');
+                this.pendingPropertySnapshot = null;
+            }
+        }, 500);
         
         this.graph.update((g) => ({
             ...g,
@@ -101,6 +112,10 @@ export class GraphStateService {
             ),
         }));
         this.isDirty.set(true);
+    }
+
+    private deepCloneGraph(graph: InfraGraph): InfraGraph {
+        return JSON.parse(JSON.stringify(graph));
     }
 
     updateNodeName(nodeId: string, name: string): void {

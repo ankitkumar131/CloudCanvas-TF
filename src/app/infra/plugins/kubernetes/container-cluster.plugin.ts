@@ -1,5 +1,5 @@
-import { ResourcePlugin, JsonSchema, ValidationContext, GeneratorContext, EdgeSuggestion } from '../../core/models/resource-plugin.model';
-import { InfraNode, InfraGraph, Diagnostic, TerraformBlock, ResourceKind } from '../../core/models/infra-graph.model';
+import { ResourcePlugin, JsonSchema, ValidationContext, GeneratorContext, EdgeSuggestion } from '../../../core/models/resource-plugin.model';
+import { InfraNode, InfraGraph, Diagnostic, TerraformBlock, ResourceKind } from '../../../core/models/infra-graph.model';
 
 export class ContainerClusterPlugin implements ResourcePlugin {
     readonly kind: ResourceKind = 'google_container_cluster';
@@ -116,7 +116,7 @@ export class ContainerClusterPlugin implements ResourcePlugin {
                 (e) => e.from === node.id && ctx.graph.nodes.find((n) => n.id === e.to)?.kind === 'google_compute_network'
             );
             if (vpcEdge) {
-                attrs['network'] = { ref: ctx.getNodeReference(vpcEdge.to, 'name') };
+                attrs['network'] = { ref: ctx.getNodeReference(vpcEdge.to, 'id') };
             }
             attrs['subnetwork'] = { ref: ctx.getNodeReference(subnetEdge.to, 'name') };
         }
@@ -125,7 +125,7 @@ export class ContainerClusterPlugin implements ResourcePlugin {
             blockType: 'resource',
             resourceType: 'google_container_cluster',
             name: node.name,
-            attributes: attrs as Record<string, import('../../core/models/infra-graph.model').TerraformValue>,
+            attributes: attrs as Record<string, import('../../../core/models/infra-graph.model').TerraformValue>,
             nestedBlocks: [],
         }];
     }

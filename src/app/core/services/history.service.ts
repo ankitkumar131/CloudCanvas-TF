@@ -123,14 +123,6 @@ export class HistoryService {
     }
 
     private cloneGraph(graph: InfraGraph): InfraGraph {
-        return {
-            nodes: graph.nodes.map((n) => ({
-                ...n,
-                properties: { ...n.properties },
-                position: { ...n.position },
-                tags: n.tags ? [...n.tags] : undefined,
-            })),
-            edges: graph.edges.map((e) => ({ ...e })),
-        };
+        return JSON.parse(JSON.stringify(graph));
     }
 }

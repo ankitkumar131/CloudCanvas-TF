@@ -1,5 +1,5 @@
-import { ResourcePlugin, JsonSchema, ValidationContext, GeneratorContext, EdgeSuggestion } from '../../core/models/resource-plugin.model';
-import { InfraNode, InfraGraph, Diagnostic, TerraformBlock, ResourceKind } from '../../core/models/infra-graph.model';
+import { ResourcePlugin, JsonSchema, ValidationContext, GeneratorContext, EdgeSuggestion } from '../../../core/models/resource-plugin.model';
+import { InfraNode, InfraGraph, Diagnostic, TerraformBlock, ResourceKind } from '../../../core/models/infra-graph.model';
 
 export class ComputeNetworkPlugin implements ResourcePlugin {
     readonly kind: ResourceKind = 'google_compute_network';
@@ -117,7 +117,7 @@ export class ComputeNetworkPlugin implements ResourcePlugin {
             blockType: 'resource',
             resourceType: 'google_compute_network',
             name: node.name,
-            attributes: attrs as Record<string, import('../../core/models/infra-graph.model').TerraformValue>,
+            attributes: attrs as Record<string, import('../../../core/models/infra-graph.model').TerraformValue>,
             nestedBlocks: [],
         }];
     }
