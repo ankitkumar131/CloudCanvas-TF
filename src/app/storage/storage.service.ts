@@ -67,14 +67,14 @@ export class StorageService {
         });
     }
 
-    buildProjectData(graph: InfraGraph, name: string): ProjectData {
+    buildProjectData(graph: InfraGraph, name: string, existingMetadata?: Partial<ProjectMetadata>): ProjectData {
         const now = new Date().toISOString();
         return {
             schemaVersion: 1,
             graph,
             metadata: {
                 name,
-                createdAt: now,
+                createdAt: existingMetadata?.createdAt ?? now,
                 updatedAt: now,
                 terraformVersion: '>= 1.0',
                 providerVersion: '~> 6.0',

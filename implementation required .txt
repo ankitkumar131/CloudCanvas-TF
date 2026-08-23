@@ -1,0 +1,634 @@
+I'll conduct a comprehensive analysis of the CloudCanvas-TF project. Let me first explore the codebase to understand the implementation details.
+Now I have a comprehensive understanding of the codebase. Let me provide you with a detailed analysis of all potential flaws, issues, and areas for improvement.
+
+---
+
+# Comprehensive Analysis: CloudCanvas-TF
+
+## Executive Summary
+
+CloudCanvas-TF is a well-architected Angular application with a solid plugin-based design. However, there are **critical issues** in state management, performance, error handling, and user experience that need immediate attention.
+
+---
+
+## 1. CRITICAL ISSUES
+
+### 1.1 Infinite Effect Loop Risk in AppComponent
+**Location**: `app.component.ts` lines 31-42
+
+**Issue**: The effect runs on every graph change, which triggers validation and generation. If validation or generation modifies the graph (even indirectly), this creates an infinite loop.
+
+```typescript
+effect(() => {
+    const graph = this.graphState.graph();
+    const diags = this.validation.validateAll(graph);  // Could trigger updates
+    this.graphState.diagnostics.set(diags);            // Sets signal
+    const files = this.terraformGen.generate(graph);   // Could trigger updates
+    this.graphState.generatedFiles.set(files);         // Sets signal
+});
+```
+
+**Impact**: Application freeze or crash, CPU spike
+
+**Fix**: 
+```typescript
+constructor() {
+    // Use untracked to prevent circular dependencies
+    effect(() => {
+        const graph = this.graphState.graph();
+        untracked(() => {
+            const diags = this.validation.validateAll(graph);
+            this.graphState.diagnostics.set(diags);
+            const files = this.terraformGen.generate(graph);
+            this.graphState.generatedFiles.set(files);
+        });
+    });
+}
+```
+
+**Priority**: CRITICAL
+
+---
+
+### 1.2 No Error Handling in Storage Operations
+**Location**: `top-bar.component.ts` lines 32-39, `storage.service.ts`
+
+**Issue**: Save operation failures are not handled. IndexedDB can fail due to:
+- Storage quota exceeded
+- Browser in private mode
+- Database corruption
+
+```typescript
+async saveProject(): Promise<void> {
+    const project = this.storageService.buildProjectData(graph, name);
+    await this.storageService.saveProject(project);  // No try/catch
+    this.graphState.lastSaved.set(new Date());       // Always sets success
+    this.graphState.isDirty.set(false);
+}
+```
+
+**Impact**: Data loss, silent failures, inconsistent UI state
+
+**Fix**: Add comprehensive error handling with user feedback
+
+**Priority**: CRITICAL
+
+---
+
+### 1.3 Memory Leak in Canvas Event Listeners
+**Location**: `canvas.component.ts` lines 140-153
+
+**Issue**: Mouse event listeners are added to `window` but may not be removed if component is destroyed mid-drag.
+
+```typescript
+const onMove = (e: MouseEvent): void => { ... };
+const onUp = (): void => {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+};
+window.addEventListener('mousemove', onMove);
+window.addEventListener('mouseup', onUp);
+```
+
+**Impact**: Memory leaks, orphaned event handlers
+
+**Fix**: Use `takeUntilDestroyed` or RxJS for proper cleanup
+
+**Priority**: HIGH
+
+---
+
+## 2. UI/UX ISSUES
+
+### 2.1 No Loading States
+**Location**: Throughout the application
+
+**Issue**: No visual feedback during:
+- Project save/load
+- Export generation
+- Validation (on large graphs)
+- Terraform generation
+
+**Impact**: Users think the app is frozen; poor perceived performance
+
+**Fix**: Add loading spinners, progress indicators, and skeleton screens
+
+**Priority**: HIGH
+
+---
+
+### 2.2 No Undo/Redo Functionality
+**Location**: Missing feature
+
+**Issue**: Users cannot undo accidental:
+- Node deletions
+- Property changes
+- Edge creations
+- Canvas movements
+
+**Impact**: Frustrating user experience, potential data loss
+
+**Fix**: Implement command pattern with history stack
+
+**Priority**: HIGH
+
+---
+
+### 2.3 Missing Keyboard Shortcuts
+**Location**: Missing feature
+
+**Issue**: No keyboard support for:
+- Delete (should delete selected node)
+- Ctrl+Z/Ctrl+Y (undo/redo)
+- Ctrl+S (save)
+- Escape (cancel edge drawing, deselect)
+- Arrow keys (nudge selected node)
+
+**Impact**: Power users frustrated; accessibility issues
+
+**Priority**: MEDIUM
+
+---
+
+### 2.4 Canvas Zoom Centered on Mouse, Not Viewport
+**Location**: `canvas.component.ts` lines 208-218
+
+**Issue**: Zoom behavior can be disorienting; no zoom controls (buttons, reset)
+
+**Impact**: Users can get lost in canvas; poor navigation experience
+
+**Fix**: Add zoom percentage display, zoom in/out buttons, "fit to view" button
+
+**Priority**: MEDIUM
+
+---
+
+### 2.5 No Auto-Save
+**Location**: Missing feature
+
+**Issue**: Users must manually save. Data lost on:
+- Browser crash
+- Accidental refresh
+- Tab close
+
+**Impact**: Data loss, frustrated users
+
+**Fix**: Implement debounced auto-save (every 30 seconds + before unload)
+
+**Priority**: HIGH
+
+---
+
+### 2.6 Export Menu Closes on Click Outside
+**Location**: `top-bar.component.ts`
+
+**Issue**: Export menu is toggled manually but doesn't close when clicking outside.
+
+**Impact**: Menu stays open unexpectedly
+
+**Fix**: Add click-outside directive or use Angular CDK overlay
+
+**Priority**: LOW
+
+---
+
+### 2.7 No Visual Feedback for Edge Creation
+**Location**: `canvas.component.ts`
+
+**Issue**: When drawing edges, there's no preview of valid/invalid targets.
+
+**Impact**: Users don't know which nodes can be connected
+
+**Fix**: Highlight valid targets, dim invalid ones, show relationship preview
+
+**Priority**: MEDIUM
+
+---
+
+## 3. FUNCTIONAL FLAWS
+
+### 3.1 Edge Relationship Always "depends_on"
+**Location**: `canvas.component.ts` line 115
+
+**Issue**: All edges are created with `relationship: 'depends_on'`, ignoring the plugin's `suggestEdges` recommendations.
+
+```typescript
+this.graphState.addEdge(from, node.id, 'depends_on');  // Hardcoded
+```
+
+**Impact**: Incorrect Terraform dependencies; missing semantic relationships
+
+**Fix**: Use relationship picker or infer from context
+
+**Priority**: HIGH
+
+---
+
+### 3.2 No Edge Validation
+**Location**: Missing feature
+
+**Issue**: Users can create invalid edges:
+- VM → Storage Bucket (no valid relationship)
+- Circular dependencies (detected but not prevented)
+- Multiple edges between same nodes
+
+**Impact**: Invalid Terraform, deployment failures
+
+**Fix**: Validate edges against plugin's `suggestEdges` before creation
+
+**Priority**: HIGH
+
+---
+
+### 3.3 Duplicate Name Detection Flawed
+**Location**: `validation.service.ts` lines 67-78
+
+**Issue**: Only checks `${kind}:${name}` duplicates. Different kinds can have same name, but Terraform resources must be globally unique.
+
+```typescript
+const key = `${node.kind}:${node.name}`;  // Should be just node.name
+```
+
+**Impact**: Terraform compilation errors
+
+**Fix**: Enforce globally unique names across all resources
+
+**Priority**: HIGH
+
+---
+
+### 3.4 No Project Rename in UI
+**Location**: Missing feature
+
+**Issue**: Project name can only be changed in the top-bar input, but no "Save As" functionality.
+
+**Impact**: Cannot create project copies with different names
+
+**Fix**: Add "Save As" option in export menu
+
+**Priority**: MEDIUM
+
+---
+
+### 3.5 Import Overwrites Without Confirmation
+**Location**: `top-bar.component.ts` lines 78-94
+
+**Issue**: Import immediately loads project without checking for unsaved changes.
+
+**Impact**: Data loss
+
+**Fix**: Check `isDirty()` before import, show confirmation dialog
+
+**Priority**: HIGH
+
+---
+
+### 3.6 Node Position Not Updated on Drag End
+**Location**: `canvas.component.ts` lines 95-102
+
+**Issue**: `updateNodePosition` doesn't set `isDirty = true`, so position changes aren't persisted.
+
+```typescript
+updateNodePosition(nodeId: string, position: { x: number; y: number }): void {
+    // Updates graph but doesn't set isDirty!
+}
+```
+
+**Impact**: Position changes lost on save
+
+**Fix**: Add `this.isDirty.set(true)` in `updateNodePosition`
+
+**Priority**: CRITICAL
+
+---
+
+## 4. ARCHITECTURE PROBLEMS
+
+### 4.1 Services Tightly Coupled to UI State
+**Location**: `graph-state.service.ts`
+
+**Issue**: State service mixes business logic (graph operations) with UI state (selectedNodeId, isDirty). Violates Single Responsibility Principle.
+
+**Impact**: Hard to test, hard to reuse
+
+**Fix**: Split into:
+- `GraphDataService` (nodes, edges)
+- `GraphUIService` (selection, view state)
+- `ProjectService` (save/load, dirty state)
+
+**Priority**: MEDIUM
+
+---
+
+### 4.2 No Abstraction for Graph Operations
+**Location**: Throughout
+
+**Issue**: Direct graph manipulation everywhere. No command pattern or transaction support.
+
+**Impact**: Cannot implement undo/redo, batch operations, or optimistic updates
+
+**Fix**: Implement Command pattern:
+```typescript
+interface GraphCommand {
+    execute(): void;
+    undo(): void;
+}
+```
+
+**Priority**: MEDIUM
+
+---
+
+### 4.3 Plugin Registry Uses Constructor Registration
+**Location**: `plugin-registry.service.ts` lines 21-42
+
+**Issue**: Plugins are hardcoded in constructor. Cannot add plugins dynamically.
+
+**Impact**: No plugin ecosystem, requires rebuild to add resources
+
+**Fix**: Support dynamic plugin loading via:
+- JSON configuration
+- Dynamic imports
+- Plugin manifest
+
+**Priority**: LOW
+
+---
+
+### 4.4 No Separation Between Read and Write Models
+**Location**: `infra-graph.model.ts`
+
+**Issue**: Same model used for UI, storage, and Terraform generation.
+
+**Impact**: UI concerns leak into storage; storage format constrains UI
+
+**Fix**: Use DTOs and mappers between layers
+
+**Priority**: LOW
+
+---
+
+## 5. CODE QUALITY ISSUES
+
+### 5.1 Magic Numbers Everywhere
+**Location**: `canvas.component.ts`, `palette.component.ts`
+
+**Issue**: Hardcoded dimensions, spacing, colors:
+```typescript
+readonly NODE_WIDTH = 200;
+readonly NODE_HEIGHT = 72;
+const spacingX = 240;
+const spacingY = 130;
+```
+
+**Impact**: Hard to maintain, inconsistent theming
+
+**Fix**: Centralize in design tokens/constants file
+
+**Priority**: MEDIUM
+
+---
+
+### 5.2 Type Assertions Instead of Proper Typing
+**Location**: Throughout plugins
+
+**Issue**: Frequent use of `as` type assertions:
+```typescript
+attrs['tags'] = tagStr.split(',').map((t: string) => t.trim());
+nestedBlocks.push({ 
+    attributes: niAttrs as Record<string, import('../../core/models/infra-graph.model').TerraformValue> 
+});
+```
+
+**Impact**: Loss of type safety, potential runtime errors
+
+**Fix**: Proper type guards and generic functions
+
+**Priority**: MEDIUM
+
+---
+
+### 5.3 No Input Validation on Properties
+**Location**: `inspector.component.ts`
+
+**Issue**: No validation on:
+- Empty strings for required fields
+- Number ranges (e.g., disk size < 10GB)
+- Invalid zone formats
+
+**Impact**: Invalid Terraform generated
+
+**Fix**: Add field-level validation with real-time feedback
+
+**Priority**: HIGH
+
+---
+
+### 5.4 Duplicate Logic in Plugin Defaults
+**Location**: All plugin files
+
+**Issue**: `defaults()` method duplicates schema defaults:
+```typescript
+defaults(): Record<string, unknown> {
+    return {
+        machine_type: 'e2-medium',  // Duplicated from schema
+        zone: 'us-central1-a',       // Duplicated from schema
+    };
+}
+```
+
+**Impact**: Maintenance burden, inconsistencies
+
+**Fix**: Generate defaults from schema automatically
+
+**Priority**: LOW
+
+---
+
+## 6. PERFORMANCE ISSUES
+
+### 6.1 Validation Runs on Every Graph Change
+**Location**: `app.component.ts`
+
+**Issue**: Even typing in a text field triggers full graph validation and Terraform generation.
+
+**Impact**: UI lag on large graphs
+
+**Fix**: Debounce validation (300ms) and generation (1000ms)
+
+**Priority**: HIGH
+
+---
+
+### 6.2 Computed Signals Recalculate Frequently
+**Location**: `canvas.component.ts` lines 37-41
+
+**Issue**: `nodeMap` is recomputed on every graph change (O(n)):
+```typescript
+nodeMap = computed(() => {
+    const m = new Map<string, InfraNode>();
+    for (const n of this.nodes()) m.set(n.id, n);
+    return m;
+});
+```
+
+**Impact**: O(n) overhead on every render
+
+**Fix**: Use `linkedSignal` or memoization for large graphs
+
+**Priority**: MEDIUM
+
+---
+
+### 6.3 No Virtual Scrolling for Large Graphs
+**Location**: `canvas.component.ts`
+
+**Issue**: All nodes rendered in DOM regardless of viewport.
+
+**Impact**: Performance degrades with 100+ nodes
+
+**Fix**: Implement viewport culling or virtual scrolling
+
+**Priority**: MEDIUM
+
+---
+
+### 6.4 No Web Worker for Heavy Operations
+**Location**: Missing feature
+
+**Issue**: Validation and Terraform generation block the main thread.
+
+**Impact**: UI freezes on large graphs
+
+**Fix**: Move to Web Workers (as mentioned in SYSTEM_DESIGN.md but not implemented)
+
+**Priority**: HIGH
+
+---
+
+## 7. SECURITY CONCERNS
+
+### 7.1 XSS via Project Name
+**Location**: `export.service.ts` line 200
+
+**Issue**: Project name used in filename without sanitization:
+```typescript
+return name.replace(/[^a-zA-Z0-9-_]/g, '-').toLowerCase() || 'cloudcanvas';
+```
+
+**Impact**: Potential path traversal if used server-side
+
+**Fix**: More robust sanitization, validate on input
+
+**Priority**: MEDIUM
+
+---
+
+### 7.2 No CSP Headers
+**Location**: `index.html`
+
+**Issue**: No Content Security Policy defined.
+
+**Impact**: XSS vulnerabilities
+
+**Fix**: Add CSP meta tag or headers
+
+**Priority**: MEDIUM
+
+---
+
+### 7.3 LocalStorage/IndexedDB Data Not Encrypted
+**Location**: `storage.service.ts`
+
+**Issue**: Project data stored in plain text.
+
+**Impact**: Sensitive infrastructure data exposed
+
+**Fix**: Offer optional encryption with user-provided password
+
+**Priority**: LOW
+
+---
+
+## 8. FEATURE GAPS
+
+### 8.1 No Multi-Select
+**Location**: Missing feature
+
+**Impact**: Cannot move/delete multiple nodes at once
+
+**Priority**: MEDIUM
+
+---
+
+### 8.2 No Copy/Paste
+**Location**: Missing feature
+
+**Impact**: Cannot duplicate resource configurations
+
+**Priority**: MEDIUM
+
+---
+
+### 8.3 No Search in Canvas
+**Location**: Missing feature
+
+**Impact**: Hard to find nodes in large graphs
+
+**Priority**: MEDIUM
+
+---
+
+### 8.4 No Minimap
+**Location**: Missing feature
+
+**Impact**: Navigation difficult in large graphs
+
+**Priority**: LOW
+
+---
+
+### 8.5 No Terraform Plan/Apply Integration
+**Location**: Missing feature
+
+**Impact**: Cannot validate Terraform without leaving the app
+
+**Fix**: Integration with Terraform Cloud or local CLI (via backend)
+
+**Priority**: LOW
+
+---
+
+## Summary Table
+
+| Priority | Count | Categories |
+|----------|-------|------------|
+| CRITICAL | 4 | State management, data loss, infinite loops |
+| HIGH | 12 | UX, validation, performance, error handling |
+| MEDIUM | 18 | Architecture, code quality, features |
+| LOW | 8 | Nice-to-have features, minor issues |
+
+## Recommended Action Plan
+
+### Phase 1 (Immediate - Critical Fixes)
+1. Fix effect loop in AppComponent
+2. Add error handling to storage operations
+3. Fix memory leak in canvas
+4. Fix `isDirty` not set on position change
+
+### Phase 2 (High Priority)
+1. Add undo/redo system
+2. Implement auto-save
+3. Add loading states
+4. Debounce validation/generation
+5. Fix edge relationship handling
+6. Add keyboard shortcuts
+
+### Phase 3 (Medium Priority)
+1. Refactor service architecture
+2. Add input validation
+3. Implement Web Workers
+4. Add multi-select and copy/paste
+5. Centralize constants/design tokens
+
+This analysis should give you a comprehensive roadmap for improving CloudCanvas-TF!

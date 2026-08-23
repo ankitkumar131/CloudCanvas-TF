@@ -16,7 +16,7 @@ export class PaletteComponent {
     private graphState = inject(GraphStateService);
 
     searchTerm = signal('');
-    expandedCategories = signal<Set<string>>(new Set(['Network', 'Compute', 'Storage', 'Kubernetes', 'Database', 'Serverless', 'Security', 'Messaging']));
+    expandedCategories = signal<Set<string>>(new Set());
 
     categories = computed(() => {
         const grouped = this.registry.getPluginsByCategory();
